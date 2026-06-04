@@ -1,0 +1,2202 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <!--
+    视口配置说明：
+    - width=device-width：宽度跟随设备宽度
+    - initial-scale=1.0：初始缩放比例为 1
+    - maximum-scale=1.0：禁止用户手动缩放（提供原生 APP 体验）
+    - user-scalable=no：禁止用户缩放
+    - viewport-fit=cover：让内容延伸到刘海屏/挖孔屏区域
+  -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <!-- PWA 相关 meta 标签：为后续打包 PWA 做准备 -->
+  <meta name="theme-color" content="#121212">
+  <!-- PWA Manifest -->
+  <link rel="manifest" href="/manifest.json">
+  <!-- Google Fonts: Inter (weights 400 + 600) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <!-- iOS 主屏幕图标（使用512图标占位） -->
+  <link rel="apple-touch-icon" href="/icons/icon-192x192.png">
+  <title>慢信Lite</title>
+
+  <style>
+    /* ============================================================
+     * 全局样式重置 & 基础变量
+     * ============================================================ */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      height: 100%;
+      /* dvh：动态视口高度，在移动端浏览器地址栏显示/隐藏时自动调整 */
+      height: 100dvh;
+      overflow: hidden; /* 禁止 body 级别滚动，滚动仅发生在 <main> 内部 */
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI",
+                    "PingFang SC", "Microsoft YaHei", "Helvetica Neue", sans-serif;
+      font-weight: 400;
+      color: #ffffff;            /* 全局文字颜色 */
+      /* 深灰渐变背景 + 极淡噪点纹理 */
+      background-color: #0f0f1a;
+      background-image:
+        /* 噪点纹理：SVG 生成极淡噪点（透明度 3%） */
+        url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.03'/%3E%3C/svg%3E"),
+        linear-gradient(135deg, #0f0f1a 0%, #1a1a2e 50%, #16213e 100%);
+      /* 移除 Android 上点击链接/按钮时的高亮遮罩 */
+      -webkit-tap-highlight-color: transparent;
+      /* 让文字渲染更清晰 */
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    /*
+     * body 作为弹性容器：
+     * - 纵向排列（header → main → nav）
+     * - 最大宽度限制在 430px，手机屏幕不至于过度拉伸
+     * - 水平居中
+     */
+    body {
+      display: flex;
+      flex-direction: column;
+      max-width: 430px;
+      min-width: 320px;
+      margin: 0 auto;
+      position: relative;
+    }
+
+    /* ============================================================
+     * 顶部固定标题栏
+     * 不采用 position: fixed —— body 已是弹性列布局，
+     * header 作为第一个子元素自然固定在顶部，不会滚动。
+     * ============================================================ */
+    .app-header {
+      flex-shrink: 0; /* 不允许被压缩 */
+      height: 48px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(255, 255, 255, 0.03);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      /* 适配刘海屏顶部安全区域 */
+      padding-top: env(safe-area-inset-top);
+    }
+
+    .app-header h1 {
+      font-size: 18px;
+      font-weight: 600;
+      color: #ffffff;
+      letter-spacing: 1px; /* 让标题稍微舒展一点 */
+    }
+
+    /* ============================================================
+     * 主体内容区
+     * flex: 1 表示占据剩余所有可用空间
+     * 只有这个区域可以纵向滚动
+     * ============================================================ */
+    .app-content {
+      flex: 1; /* 填满 header 和 nav 之间的空间 */
+      overflow-y: auto;   /* 内容超长时纵向滚动 */
+      overflow-x: hidden; /* 禁止横向滚动 */
+      /* iOS 惯性滚动（带减速的丝滑滚动） */
+      -webkit-overflow-scrolling: touch;
+      padding: 16px;
+    }
+
+    /* 隐藏 WebKit 内核浏览器的滚动条，但保留滚动能力 */
+    .app-content::-webkit-scrollbar {
+      width: 0;
+    }
+
+    /* ============================================================
+     * 页面切换逻辑
+     * 默认所有页面 display: none
+     * 加上 .page--active 后变为 flex 布局显示
+     * ============================================================ */
+    .page {
+      display: none;
+    }
+
+    .page--active {
+      display: flex;
+      flex-direction: column;
+      height: 100%; /* 撑满父容器 */
+    }
+
+    /* ============================================================
+     * 写信页 — 容器
+     * 纵向弹性布局，让 textarea 自动填充剩余空间
+     * ============================================================ */
+    .write-container {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      gap: 12px;
+    }
+
+    /* ----------------------------------------------------------
+     * 文本输入框包装器（用于定位字数计数器）
+     * ---------------------------------------------------------- */
+    .textarea-wrapper {
+      flex: 1; /* 占据所有可用纵向空间 */
+      position: relative; /* 为字数计数器提供定位锚点 */
+      min-height: 200px; /* 防止键盘弹起时塌缩到太小 */
+    }
+
+    /* ----------------------------------------------------------
+     * 多行文本输入框
+     * ---------------------------------------------------------- */
+    #letter-textarea {
+      width: 100%;
+      height: 100%;
+      min-height: 200px;
+      background: rgba(255, 255, 255, 0.05);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 16px;
+      padding: 14px;
+      padding-bottom: 32px; /* 底部留空给字数计数器 */
+      font-size: 15px;
+      line-height: 1.6;
+      resize: none;    /* 禁止拖拽调整大小 */
+      outline: none;
+      font-family: inherit;
+      /* 让文字在顶部开始 */
+      vertical-align: top;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+
+    /* 占位提示文字颜色 */
+    #letter-textarea::placeholder {
+      color: rgba(255, 255, 255, 0.35);
+    }
+
+    /* 聚焦时边框高亮为主题色 */
+    #letter-textarea:focus {
+      border-color: #6366f1;
+      box-shadow: 0 8px 32px rgba(99, 102, 241, 0.15);
+    }
+
+    /* ----------------------------------------------------------
+     * 字数计数器
+     * 绝对定位在文本输入框右下角内侧
+     * ---------------------------------------------------------- */
+    .char-counter {
+      position: absolute;
+      bottom: 8px;
+      right: 14px;
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.5);
+      pointer-events: none; /* 不阻挡对 textarea 的点击 */
+      transition: color 0.2s;
+    }
+
+    /* 接近字数上限时的警告色 */
+    .char-counter--warn {
+      color: #f59e0b !important;
+    }
+
+    /* ----------------------------------------------------------
+     * 投递时间选项组
+     * 三个单选按钮，隐藏原生 radio 样式，用 label 仿造成药丸形按钮
+     * ---------------------------------------------------------- */
+    .delivery-options {
+      display: flex;
+      gap: 10px;
+      border: none; /* fieldset 默认有边框，需要清除 */
+      flex-shrink: 0; /* 不允许被压缩 */
+    }
+
+    /* 辅助类：仅屏幕阅读器可见，视觉上隐藏 */
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    /* 隐藏原生 radio 按钮，但保留在 DOM 中以确保可访问性 */
+    .delivery-options input[type="radio"] {
+      position: absolute;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    /* label 仿造成药丸形按钮 */
+    .delivery-options label {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: 1; /* 三个按钮等宽分配 */
+      min-height: 44px; /* 满足移动端最小 44px 触控区域 */
+      padding: 10px 6px;
+      font-size: 14px;
+      font-weight: 400;
+      color: rgba(255, 255, 255, 0.7);
+      background: rgba(255, 255, 255, 0.05);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 20px; /* 药丸形 */
+      text-align: center;
+      cursor: pointer;
+      user-select: none; /* 禁止选中文字 */
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+      transition: background-color 0.2s, color 0.2s, border-color 0.2s, transform 0.1s;
+    }
+
+    /* 点击时的缩放反馈 */
+    .delivery-options label:active {
+      transform: scale(0.98);
+    }
+
+    /* 选中状态的样式 */
+    .delivery-options input[type="radio"]:checked + label {
+      background-color: #7c3aed;
+      color: #ffffff;
+      border-color: #7c3aed;
+      font-weight: 600;
+      box-shadow: 0 4px 16px rgba(124, 58, 237, 0.3);
+    }
+
+    /* ----------------------------------------------------------
+     * 投递按钮
+     * ---------------------------------------------------------- */
+    .btn-submit {
+      width: 100%;
+      min-height: 48px; /* 主要操作按钮，比 44px 更大更易点击 */
+      background-color: #7c3aed;
+      color: #ffffff;
+      border: none;
+      border-radius: 16px;
+      font-size: 16px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      flex-shrink: 0; /* 不允许被压缩 */
+      box-shadow: 0 8px 32px rgba(124, 58, 237, 0.3);
+      transition: background-color 0.2s, transform 0.1s, opacity 0.2s, box-shadow 0.2s;
+    }
+
+    /* 点击缩放反馈 */
+    .btn-submit:active {
+      transform: scale(0.98);
+      background-color: #6d28d9;
+      box-shadow: 0 4px 16px rgba(124, 58, 237, 0.4);
+    }
+
+    /* 禁用状态：内容为空时不可点击 */
+    .btn-submit:disabled {
+      opacity: 0.4;
+      pointer-events: none;
+    }
+
+    /* ============================================================
+     * 收信箱 — 信件卡片列表
+     * ============================================================ */
+    .inbox-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .letter-card {
+      background: rgba(255, 255, 255, 0.05);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-radius: 16px;
+      padding: 14px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    }
+
+    /* 信件预览文字：最多显示 3 行 */
+    .letter-preview {
+      font-size: 14px;
+      line-height: 1.5;
+      color: rgba(255, 255, 255, 0.85);
+      margin-bottom: 8px;
+      overflow-wrap: break-word; /* 长单词/长字符串强制换行 */
+      /* 多行截断：最多显示 3 行，超出显示省略号 */
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    /* 预计投递日期 */
+    .letter-date {
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.4);
+    }
+
+    /* ============================================================
+     * 空状态占位
+     * ============================================================ */
+    .placeholder {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      color: rgba(255, 255, 255, 0.3);
+      font-size: 15px;
+      user-select: none;
+    }
+
+    /* ============================================================
+     * 底部固定导航栏
+     * 同样是弹性子元素而不是 position: fixed
+     * ============================================================ */
+    .app-nav {
+      flex-shrink: 0; /* 不允许被压缩 */
+      display: flex;
+      background: rgba(255, 255, 255, 0.03);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      /* 适配 iPhone 底部 Home Indicator 安全区域 */
+      padding-bottom: env(safe-area-inset-bottom);
+      z-index: 10;
+    }
+
+    /* 单个导航按钮 */
+    .nav-btn {
+      flex: 1; /* 三个按钮等宽分配 */
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      min-height: 56px; /* 舒适的触控区域 */
+      background: none;
+      border: none;
+      color: rgba(255, 255, 255, 0.5); /* 默认未选中颜色 */
+      font-size: 11px;
+      cursor: pointer;
+      transition: color 0.2s, transform 0.1s;
+      user-select: none;
+    }
+
+    /* 导航按钮点击缩放反馈 */
+    .nav-btn:active {
+      transform: scale(0.98);
+    }
+
+    /* 导航按钮选中状态 */
+    .nav-btn--active {
+      color: #6366f1;
+    }
+
+    /* 导航图标 */
+    .nav-icon {
+      font-size: 22px;
+      line-height: 1;
+    }
+
+    /* ============================================================
+     * 我的页面 — 预留样式（后续扩展用）
+     * ============================================================ */
+    .me-placeholder {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      gap: 8px;
+    }
+
+    .me-placeholder .avatar {
+      width: 64px;
+      height: 64px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.05);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 28px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    }
+
+    .me-placeholder .me-hint {
+      font-size: 14px;
+      color: rgba(255, 255, 255, 0.35);
+    }
+
+    /* ============================================================
+     * 收信箱 — 空状态
+     * ============================================================ */
+    .inbox-empty {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      gap: 12px;
+      color: rgba(255, 255, 255, 0.3);
+      font-size: 15px;
+      user-select: none;
+    }
+
+    .inbox-empty .empty-icon {
+      font-size: 48px;
+      line-height: 1;
+      opacity: 0.6;
+    }
+
+    .inbox-empty .empty-text {
+      font-size: 14px;
+      color: rgba(255, 255, 255, 0.3);
+    }
+
+    /* ============================================================
+     * 收信箱 — 信件详情卡片
+     * ============================================================ */
+    .letter-detail {
+      display: flex;
+      flex-direction: column;
+      background: rgba(255, 255, 255, 0.05);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-radius: 16px;
+      padding: 16px;
+      gap: 16px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+      /* 卡片入场动画：从下方淡入 */
+      animation: fadeInUp 0.3s ease;
+    }
+
+    @keyframes fadeInUp {
+      from {
+        opacity: 0;
+        transform: translateY(12px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    /* 卡片顶部：来自X天前的一封信 */
+    .letter-detail__header {
+      font-size: 13px;
+      color: rgba(255, 255, 255, 0.4);
+      text-align: center;
+      padding-bottom: 12px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    }
+
+    /* 信件正文内容：自动换行，完整显示 */
+    .letter-detail__content {
+      font-size: 15px;
+      line-height: 1.8;
+      color: rgba(255, 255, 255, 0.9);
+      overflow-wrap: break-word;
+      word-break: break-word;
+      white-space: pre-wrap; /* 保留换行符 */
+      flex: 1;
+      min-height: 100px;
+    }
+
+    /* 底部按钮容器 */
+    .letter-detail__actions {
+      display: flex;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    /* 回复按钮 */
+    .btn-reply {
+      flex: 1;
+      min-height: 44px;
+      background-color: #6366f1;
+      color: #ffffff;
+      border: none;
+      border-radius: 16px;
+      font-size: 15px;
+      font-weight: 500;
+      font-family: inherit;
+      cursor: pointer;
+      box-shadow: 0 8px 32px rgba(99, 102, 241, 0.25);
+      transition: background-color 0.3s ease, transform 0.1s, box-shadow 0.2s;
+    }
+
+    .btn-reply:active {
+      transform: scale(0.98);
+      background-color: #4f46e5;
+      box-shadow: 0 4px 16px rgba(99, 102, 241, 0.35);
+    }
+
+    /* 漂流按钮 */
+    .btn-drift {
+      flex: 1;
+      min-height: 44px;
+      background: transparent;
+      color: rgba(255, 255, 255, 0.5);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 16px;
+      font-size: 15px;
+      font-weight: 500;
+      font-family: inherit;
+      cursor: pointer;
+      transition: color 0.3s ease, border-color 0.3s ease, transform 0.1s;
+    }
+
+    .btn-drift:active {
+      transform: scale(0.98);
+      color: rgba(255, 255, 255, 0.8);
+      border-color: rgba(255, 255, 255, 0.4);
+    }
+
+    /* ============================================================
+     * 回复输入区域
+     * 默认折叠，展开时通过 max-height + opacity 过渡
+     * ============================================================ */
+    .reply-section {
+      max-height: 0;
+      overflow: hidden;
+      opacity: 0;
+      transition: max-height 0.3s ease, opacity 0.3s ease, margin 0.3s ease;
+      margin-top: 0;
+    }
+
+    /* 展开状态 */
+    .reply-section--open {
+      max-height: 200px;
+      opacity: 1;
+      margin-top: 16px;
+    }
+
+    .reply-section__textarea {
+      width: 100%;
+      min-height: 80px;
+      background: rgba(255, 255, 255, 0.05);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 16px;
+      padding: 12px;
+      font-size: 14px;
+      line-height: 1.6;
+      resize: none;
+      outline: none;
+      font-family: inherit;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+      transition: border-color 0.3s ease, box-shadow 0.2s;
+    }
+
+    .reply-section__textarea::placeholder {
+      color: rgba(255, 255, 255, 0.35);
+    }
+
+    .reply-section__textarea:focus {
+      border-color: #6366f1;
+      box-shadow: 0 4px 16px rgba(99, 102, 241, 0.15);
+    }
+
+    /* 回复字数计数器 */
+    .reply-section__counter {
+      display: block;
+      text-align: right;
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.4);
+      margin-top: 4px;
+      transition: color 0.3s ease;
+    }
+
+    .reply-section__counter--warn {
+      color: #f59e0b !important;
+    }
+
+    /* 发送回复按钮 */
+    .reply-section__send {
+      width: 100%;
+      min-height: 40px;
+      margin-top: 8px;
+      background-color: #6366f1;
+      color: #ffffff;
+      border: none;
+      border-radius: 16px;
+      font-size: 14px;
+      font-weight: 500;
+      font-family: inherit;
+      cursor: pointer;
+      box-shadow: 0 8px 32px rgba(99, 102, 241, 0.25);
+      transition: background-color 0.3s ease, transform 0.1s, opacity 0.3s ease;
+    }
+
+    .reply-section__send:active {
+      transform: scale(0.98);
+      background-color: #4f46e5;
+    }
+
+    .reply-section__send:disabled {
+      opacity: 0.4;
+      pointer-events: none;
+    }
+
+    /* ============================================================
+     * Toast 提示
+     * 从底部滑入，0.3s 过渡
+     * ============================================================ */
+    .toast {
+      position: fixed;
+      bottom: 80px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: rgba(255, 255, 255, 0.08);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      color: #ffffff;
+      padding: 12px 24px;
+      border-radius: 16px;
+      font-size: 14px;
+      font-weight: 400;
+      font-family: 'Inter', inherit;
+      white-space: nowrap;
+      z-index: 100;
+      opacity: 0;
+      pointer-events: none;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      transition: opacity 0.3s ease, transform 0.3s ease;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+    }
+
+    /* Toast 可见状态 */
+    .toast--visible {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* ============================================================
+     * 我的页 — 投递历史列表
+     * ============================================================ */
+
+    /* ---- 投递成功弹窗 ---- */
+    .modal-overlay {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background-color: rgba(0, 0, 0, 0.6);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 200;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.3s ease;
+    }
+
+    .modal-overlay--visible {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .modal-dialog {
+      background: rgba(30, 30, 50, 0.9);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 16px;
+      padding: 28px 24px 20px;
+      text-align: center;
+      max-width: 300px;
+      width: 80%;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+      transform: translateY(20px) scale(0.95);
+      transition: transform 0.3s ease;
+    }
+
+    .modal-overlay--visible .modal-dialog {
+      transform: translateY(0) scale(1);
+    }
+
+    .modal-dialog__icon {
+      font-size: 48px;
+      line-height: 1;
+      margin-bottom: 12px;
+    }
+
+    .modal-dialog__message {
+      font-size: 15px;
+      line-height: 1.6;
+      color: rgba(255, 255, 255, 0.85);
+      margin-bottom: 20px;
+    }
+
+    .modal-dialog__btn {
+      width: 100%;
+      min-height: 44px;
+      background-color: #7c3aed;
+      color: #ffffff;
+      border: none;
+      border-radius: 16px;
+      font-size: 15px;
+      font-weight: 500;
+      font-family: inherit;
+      cursor: pointer;
+      box-shadow: 0 8px 32px rgba(124, 58, 237, 0.3);
+      transition: background-color 0.2s, transform 0.1s, box-shadow 0.2s;
+    }
+
+    .modal-dialog__btn:active {
+      transform: scale(0.98);
+      background-color: #6d28d9;
+    }
+
+    /* 空状态 */
+    .me-empty {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      gap: 12px;
+      color: rgba(255, 255, 255, 0.3);
+      font-size: 15px;
+      user-select: none;
+    }
+
+    .me-empty .empty-icon {
+      font-size: 48px;
+      line-height: 1;
+      opacity: 0.6;
+    }
+
+    /* 信件列表容器 */
+    .me-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    /* 列表项卡片 */
+    .me-card {
+      background: rgba(255, 255, 255, 0.05);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 16px;
+      padding: 14px;
+      cursor: pointer;
+      user-select: none;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+      transition: background-color 0.3s ease, transform 0.1s;
+    }
+
+    .me-card:active {
+      transform: scale(0.99);
+      background-color: rgba(255, 255, 255, 0.08);
+    }
+
+    /* 卡片头部：时间 + 状态徽标 */
+    .me-card__header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+
+    /* 投递时间 */
+    .me-card__time {
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.4);
+    }
+
+    /* 状态徽标（公共） */
+    .me-card__status {
+      font-size: 11px;
+      font-weight: 500;
+      padding: 2px 8px;
+      border-radius: 10px;
+      white-space: nowrap;
+    }
+
+    /* 待投递：橙色徽标 */
+    .me-card__status--pending {
+      background-color: rgba(245, 158, 11, 0.15);
+      color: #f59e0b;
+    }
+
+    /* 已投递：蓝色徽标 */
+    .me-card__status--delivered {
+      background-color: rgba(99, 102, 241, 0.15);
+      color: #6366f1;
+    }
+
+    /* 已收到回复：灰色徽标 */
+    .me-card__status--replied {
+      background-color: rgba(255, 255, 255, 0.08);
+      color: rgba(255, 255, 255, 0.4);
+    }
+
+    /* 内容预览（20字截断） */
+    .me-card__preview {
+      font-size: 13px;
+      line-height: 1.5;
+      color: rgba(255, 255, 255, 0.6);
+      overflow-wrap: break-word;
+      /* 单行截断 */
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* ---- 展开/收起区域 ---- */
+    .me-card__expanded {
+      max-height: 0;
+      overflow: hidden;
+      opacity: 0;
+      transition: max-height 0.3s ease, opacity 0.3s ease, margin-top 0.3s ease;
+    }
+
+    /* 展开状态 */
+    .me-card__expanded--open {
+      max-height: 500px; /* 足够容纳长内容 */
+      opacity: 1;
+      margin-top: 12px;
+    }
+
+    /* 完整信件内容 */
+    .me-card__full-content {
+      font-size: 14px;
+      line-height: 1.7;
+      color: rgba(255, 255, 255, 0.85);
+      overflow-wrap: break-word;
+      white-space: pre-wrap;
+      padding-bottom: 12px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    }
+
+    /* 回复内容区块 */
+    .me-card__reply {
+      margin-top: 12px;
+      padding: 10px 12px;
+      background-color: rgba(99, 102, 241, 0.08);
+      border-radius: 16px;
+      border-left: 2px solid #6366f1;
+    }
+
+    .me-card__reply-label {
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.35);
+      margin-bottom: 4px;
+    }
+
+    .me-card__reply-content {
+      font-size: 13px;
+      line-height: 1.6;
+      color: rgba(255, 255, 255, 0.7);
+      overflow-wrap: break-word;
+      white-space: pre-wrap;
+    }
+
+    /* 收起提示 */
+    .me-card__collapse-hint {
+      text-align: center;
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.2);
+      margin-top: 8px;
+    }
+  </style>
+
+  <!-- ============================================================
+   * Supabase JS 客户端（CDN）
+   * 官方 JavaScript SDK，提供数据库操作和认证功能
+   * 文档：https://db.com/docs/reference/javascript
+   * ============================================================ -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+
+  <!-- ============================================================
+   * 顶部标题栏
+   * ============================================================ -->
+  <header class="app-header">
+    <h1>慢信Lite</h1>
+  </header>
+
+  <!-- ============================================================
+   * 主体内容区（三个页面，同一时间只显示一个）
+   * ============================================================ -->
+  <main class="app-content">
+
+    <!-- ========================================================
+     * 写信页（默认显示）
+     * ======================================================== -->
+    <section id="page-write" class="page page--active">
+      <div class="write-container">
+
+        <!-- 文本输入框 + 字数计数器 -->
+        <div class="textarea-wrapper">
+          <textarea
+            id="letter-textarea"
+            placeholder="把你的情绪装进时间胶囊..."
+            maxlength="200"
+          ></textarea>
+          <span class="char-counter" id="char-counter">0/200</span>
+        </div>
+
+        <!-- 投递时间选择 -->
+        <fieldset class="delivery-options">
+          <legend class="sr-only">选择投递时间</legend>
+
+          <!-- 1 天后投递（默认选中） -->
+          <input type="radio" id="delivery-1" name="delivery" value="1" checked>
+          <label for="delivery-1">1天后投递</label>
+
+          <!-- 7 天后投递 -->
+          <input type="radio" id="delivery-7" name="delivery" value="7">
+          <label for="delivery-7">7天后投递</label>
+
+          <!-- 30 天后投递 -->
+          <input type="radio" id="delivery-30" name="delivery" value="30">
+          <label for="delivery-30">30天后投递</label>
+        </fieldset>
+
+        <!-- 投递按钮 -->
+        <button id="submit-btn" class="btn-submit" disabled>投递信件</button>
+      </div>
+    </section>
+
+    <!-- ========================================================
+     * 收信箱页（初始隐藏）
+     * ======================================================== -->
+    <section id="page-inbox" class="page">
+      <div class="placeholder">暂无内容</div>
+    </section>
+
+    <!-- ========================================================
+     * 我的页（初始隐藏）
+     * ======================================================== -->
+    <section id="page-me" class="page">
+      <div class="me-placeholder">
+        <div class="avatar">📮</div>
+        <span class="me-hint">更多功能敬请期待</span>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ============================================================
+   * 底部导航栏
+   * ============================================================ -->
+  <nav class="app-nav">
+    <!-- 写信（默认选中） -->
+    <button class="nav-btn nav-btn--active" data-tab="write">
+      <span class="nav-icon">✉️</span>
+      <span class="nav-label">写信</span>
+    </button>
+
+    <!-- 收信 -->
+    <button class="nav-btn" data-tab="inbox">
+      <span class="nav-icon">📬</span>
+      <span class="nav-label">收信</span>
+    </button>
+
+    <!-- 我的 -->
+    <button class="nav-btn" data-tab="me">
+      <span class="nav-icon">👤</span>
+      <span class="nav-label">我的</span>
+    </button>
+  </nav>
+
+  <!-- ============================================================
+   * JavaScript 逻辑
+   * 使用 defer 确保 DOM 完全解析后再执行
+   * ============================================================ -->
+  <script>
+    /* ============================================================
+     * 一、常量与 DOM 引用
+     * 集中管理所有常量和对 DOM 元素的引用，方便后续维护
+     * ============================================================ */
+
+    /** 信件内容最大字符数 */
+    const MAX_CHARS = 200;
+
+    /* ---- Supabase 配置 ----
+     * 使用前请替换为你的 Supabase 项目信息：
+     *   1. Project URL：Supabase Dashboard → Settings → API → Project URL
+     *   2. anon key：同上页面的「anon public」密钥
+     * 注意：替换后请勿将此文件上传到公开的 GitHub 仓库
+     * ---------------------------------------------------------- */
+    const SUPABASE_URL = 'https://enytmqsmzyypobizffyz.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_fv50gjwpAfkUIcz6aSV-eQ_vz45ACzU';
+
+    /**
+     * 初始化 Supabase 客户端
+     * window.supabase 由 CDN 脚本提供（见 <head> 中的 supabase-js@2）
+     * 如果 CDN 加载失败（网络问题/被拦截），给出明确提示
+     */
+    if (typeof window.supabase === 'undefined') {
+      alert('Supabase SDK 加载失败，请检查网络连接。\n\n如果网络正常，可能是 CDN 被拦截，请尝试切换网络环境。');
+      throw new Error('Supabase SDK 未加载（CDN 不可达）');
+    }
+    const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    /* ---- DeepKeep 内容审核 API 配置 ----
+     * 用于在投递信件和发送回复前检测违规内容（色情、暴力、政治敏感、辱骂等）
+     * 如果 API 端点不正确，请替换 DEEPKEEP_ENDPOINT 为正确的地址
+     * ---------------------------------------------------------- */
+    const DEEPKEEP_API_KEY = 't1TvpePiyC0jt5Tp';
+    const DEEPKEEP_ENDPOINT = 'https://api.deepkeep.ai/v2/guardrails/moderate';
+
+    /**
+     * 敏感词库：包含常见违规词汇（脏话、辱骂、色情、政治敏感等）
+     * 审核时会将文本中的字母统一转为小写后进行匹配（大小写不敏感）
+     * 如需添加更多词汇，直接在数组中追加即可
+     */
+    var BLOCKED_WORDS = [
+      // ---- 中文脏话 / 辱骂 ----
+      '傻逼', 'sb', '傻b', '傻B', '脑残', '弱智', '白痴', '智障',
+      '草泥马', '艹', '操你', '操你妈', '我操', '我艹',
+      '妈的', '妈的逼', '去你妈', '去你妈的', '你妈逼', '你妈的',
+      'fuck', 'fck', 'shit', 'damn', 'bitch', 'asshole',
+      '狗日的', '狗娘养', '杂种', '畜生', '废物', '垃圾人',
+      '去死', '去死吧', '死全家', '不得好死',
+      '靠', '靠北', '干你', '干你娘',
+      // ---- 色情相关 ----
+      '裸体', '裸照', '色情', '黄色', '成人',
+      '做爱', '性交', '口交', '肛交', '自慰',
+      '约炮', '一夜情', '嫖娼', '卖淫', '嫖',
+      'porn', 'sex', 'xxx', 'av',
+      // ---- 政治敏感 ----
+      '习近平', '习大大', '习包子', '小熊维尼',
+      '法轮功', '法轮大法', '六四', '天安门',
+      '台独', '藏独', '疆独', '港独',
+      '共产党', '中共',
+      // ---- 暴力 / 恐怖 ----
+      '杀人', '杀死', '砍死', '炸死',
+      '恐怖分子', '恐怖主义', '圣战', 'isis',
+      '自杀', '自残',
+      // ---- 赌博 / 诈骗 ----
+      '赌博', '赌场', '博彩', '彩票',
+      '诈骗', '骗子', '传销',
+      // ---- 歧视 / 仇恨 ----
+      '黑鬼', '白皮猪', '支那', '尼哥', 'nigger'
+    ];
+
+    /**
+     * 本地敏感词检测 + DeepKeep API 双重审核
+     *
+     * 审核流程：
+     *   1. 先用本地敏感词库进行关键词匹配（快速、可靠、不依赖网络）
+     *   2. 本地通过后，再尝试远程 API 审核（深度检测）
+     *   3. API 不可用时以本地结果为准
+     *
+     * @param {string} text - 待审核的文本内容
+     * @returns {Promise<{passed: boolean, message: string}>}
+     *   - passed: true 表示内容安全，false 表示包含违规信息
+     *   - message: 审核结果描述
+     */
+    async function moderateContent(text) {
+      // ============================================================
+      // 第一道防线：本地敏感词库匹配（不依赖网络，始终有效）
+      // ============================================================
+      var lowerText = text.toLowerCase();
+
+      for (var i = 0; i < BLOCKED_WORDS.length; i++) {
+        var word = BLOCKED_WORDS[i];
+        // 将敏感词也转为小写再匹配，实现大小写不敏感
+        if (lowerText.indexOf(word.toLowerCase()) !== -1) {
+          console.warn('本地审核拦截，命中敏感词：' + word);
+          return {
+            passed: false,
+            message: '内容包含违规信息，请修改后再提交'
+          };
+        }
+      }
+
+      // ============================================================
+      // 第二道防线：远程 DeepKeep API 深度审核（可选，失败了也不影响）
+      // ============================================================
+      try {
+        var response = await fetch(DEEPKEEP_ENDPOINT, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-API-Key': DEEPKEEP_API_KEY
+          },
+          body: JSON.stringify({ text: text })
+        });
+
+        // API 返回非 2xx → 以本地结果为准（本地已通过）
+        if (!response.ok) {
+          console.warn('DeepKeep API 不可用（状态码 ' + response.status + '），以本地审核结果为准');
+          return { passed: true, message: '内容审核通过' };
+        }
+
+        // 解析 API 返回的 JSON 数据
+        var data = await response.json();
+
+        // ---- 根据 API 返回结果判断是否违规 ----
+        // 兼容多种可能的 API 返回格式
+        var isBlocked = false;
+
+        if (data.safe === false) isBlocked = true;
+        if (data.blocked === true) isBlocked = true;
+        if (data.violations && Array.isArray(data.violations) && data.violations.length > 0) isBlocked = true;
+        if (data.flags && Array.isArray(data.flags) && data.flags.length > 0) isBlocked = true;
+
+        if (isBlocked) {
+          console.warn('DeepKeep API 审核不通过：', data);
+          return { passed: false, message: '内容包含违规信息，请修改后再提交' };
+        }
+
+        // 审核通过
+        return { passed: true, message: '内容审核通过' };
+      } catch (err) {
+        // API 调用异常 → 以本地结果为准（本地已通过）
+        console.warn('DeepKeep API 调用异常，以本地审核结果为准：', err.message);
+        return { passed: true, message: '内容审核通过' };
+      }
+    }
+
+    /**
+     * 当前登录用户的 ID
+     * 匿名登录成功后由 ensureAuth() 自动赋值
+     * 在所有 Supabase 操作中使用，作为 user_id 写入 / 查询
+     */
+    let currentUserId = null;
+
+    /* ---- DOM 元素引用 ---- */
+
+    /** 所有导航按钮 */
+    const navButtons = document.querySelectorAll('.nav-btn');
+
+    /** 三个页面的 DOM 引用（以 tab 名称为 key） */
+    const pages = {
+      write: document.getElementById('page-write'),
+      inbox: document.getElementById('page-inbox'),
+      me: document.getElementById('page-me')
+    };
+
+    /** 文本输入框 */
+    const textarea = document.getElementById('letter-textarea');
+
+    /** 字数计数器 */
+    const charCounter = document.getElementById('char-counter');
+
+    /** 投递按钮 */
+    const submitBtn = document.getElementById('submit-btn');
+
+    /** 当前激活的标签页名称 */
+    let currentTab = 'write';
+
+    /* ============================================================
+     * 二、用户认证模块
+     * 使用 Supabase 匿名登录（Anonymous Sign-In）
+     * - 不需要用户填写邮箱、密码或任何表单
+     * - 首次打开 APP 自动创建匿名会话
+     * - 会话持久化在 localStorage（Supabase SDK 自动管理）
+     * - 关闭浏览器后再次打开，同一设备恢复同一用户身份
+     *
+     * 前提条件：
+     *   需在 Supabase Dashboard → Authentication → Providers →
+     *   启用「Anonymous Sign-In」
+     * ============================================================ */
+
+    /**
+     * 确保用户已认证（匿名登录）
+     * - 先检查是否已有有效会话（SDK 自动从 localStorage 恢复）
+     * - 如果没有，执行匿名登录
+     * - 认证失败时显示 Toast 提示
+     *
+     * @returns {Promise<string>} 当前用户的 UUID
+     * @throws {Error} 认证失败时抛出异常
+     */
+    async function ensureAuth() {
+      try {
+        // 1. 检查是否已有会话（支持页面刷新后自动恢复）
+        var sessionResult = await db.auth.getSession();
+        if (sessionResult.error) throw sessionResult.error;
+
+        // 如果有有效会话，直接恢复用户 ID
+        if (sessionResult.data && sessionResult.data.session) {
+          currentUserId = sessionResult.data.session.user.id;
+          console.log('已恢复匿名会话，用户 ID：' + currentUserId);
+          return currentUserId;
+        }
+
+        // 2. 没有会话 → 执行匿名登录
+        var signInResult = await db.auth.signInAnonymously();
+        if (signInResult.error) throw signInResult.error;
+
+        currentUserId = signInResult.data.user.id;
+        console.log('匿名认证成功，用户 ID：' + currentUserId);
+        return currentUserId;
+      } catch (err) {
+        // 网络不可达 / Supabase 项目未配置 / 匿名登录未启用
+        console.error('认证失败：', err);
+        showToast('连接服务器失败，请检查网络后刷新页面', 4000);
+        throw err;
+      }
+    }
+
+    /* ============================================================
+     * 三、标签页导航控制器
+     * 负责底部导航栏的切换逻辑：
+     *   1. 点击导航按钮时，切换对应的页面显示
+     *   2. 更新按钮的激活状态样式
+     *   3. 切换到收信箱时自动刷新信件列表（从 Supabase）
+     *   4. 切换到我的页时自动刷新投递历史（从 Supabase）
+     * ============================================================ */
+
+    /**
+     * 切换到指定的标签页
+     * @param {string} tabName - 目标标签页名称：'write' | 'inbox' | 'me'
+     */
+    function switchTab(tabName) {
+      // 如果已经在目标页面，无需操作
+      if (currentTab === tabName) return;
+
+      // 1. 隐藏所有页面
+      Object.values(pages).forEach(function (page) {
+        page.classList.remove('page--active');
+      });
+
+      // 2. 取消所有导航按钮的激活状态
+      navButtons.forEach(function (btn) {
+        btn.classList.remove('nav-btn--active');
+      });
+
+      // 3. 显示目标页面
+      pages[tabName].classList.add('page--active');
+
+      // 4. 激活对应的导航按钮
+      var targetBtn = document.querySelector('[data-tab="' + tabName + '"]');
+      if (targetBtn) {
+        targetBtn.classList.add('nav-btn--active');
+      }
+
+      // 5. 更新当前标签页记录
+      currentTab = tabName;
+
+      // 6. 如果切换到收信箱，从 Supabase 重新渲染信件列表
+      if (tabName === 'inbox') {
+        renderInbox().catch(function (err) {
+          console.error('renderInbox 异常：', err);
+        });
+      }
+
+      // 7. 如果切换到我的页，从 Supabase 重新渲染投递历史
+      if (tabName === 'me') {
+        renderMe().catch(function (err) {
+          console.error('renderMe 异常：', err);
+        });
+      }
+    }
+
+    // 为每个导航按钮绑定点击事件
+    navButtons.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        switchTab(btn.dataset.tab);
+      });
+    });
+
+    /* ============================================================
+     * 四、字数计数器
+     * 负责监听文本框输入，实时更新字数统计：
+     *   1. 限制最大输入 200 字（包括粘贴场景）
+     *   2. 实时更新底部字数显示为 "N/200"
+     *   3. 接近上限时（≥190 字）计数器变红警告
+     *   4. 联动控制投递按钮的启用/禁用状态
+     * ============================================================ */
+
+    /**
+     * 更新字数计数器显示
+     * @param {number} length - 当前文本长度
+     */
+    function updateCharCounter(length) {
+      // 更新显示文本
+      charCounter.textContent = length + '/' + MAX_CHARS;
+
+      // 接近上限时变红警告
+      if (length >= 190) {
+        charCounter.classList.add('char-counter--warn');
+      } else {
+        charCounter.classList.remove('char-counter--warn');
+      }
+    }
+
+    /**
+     * 文本输入事件处理
+     * 处理正常输入和粘贴两种场景
+     */
+    textarea.addEventListener('input', function () {
+      var text = textarea.value;
+
+      // 硬截断：如果超过最大字数，截断并重新赋值（处理粘贴超限的情况）
+      if (text.length > MAX_CHARS) {
+        text = text.slice(0, MAX_CHARS);
+        textarea.value = text;
+      }
+
+      // 更新字数计数器
+      updateCharCounter(text.length);
+
+      // 联动更新投递按钮状态
+      updateSubmitButton();
+    });
+
+    /* ============================================================
+     * 五、信件投递逻辑（Supabase）
+     * 负责处理用户提交信件的完整流程：
+     *   1. 校验内容非空
+     *   2. 获取用户选择的投递时间
+     *   3. 计算投递到期时间
+     *   4. 插入到 Supabase letters 表（含错误处理）
+     *   5. 清空表单并给出视觉反馈
+     * ============================================================ */
+
+    /**
+     * 获取当前选中的投递天数
+     * @returns {number} 投递天数（1、7 或 30）
+     */
+    function getSelectedDeliveryDays() {
+      var selected = document.querySelector('input[name="delivery"]:checked');
+      // 如果有选中的 radio，返回其值；否则默认返回 1
+      return selected ? parseInt(selected.value, 10) : 1;
+    }
+
+    /**
+     * 更新投递按钮的启用/禁用状态
+     * 文本内容为空（去除首尾空白后）时禁用按钮
+     */
+    function updateSubmitButton() {
+      var hasContent = textarea.value.trim().length > 0;
+      submitBtn.disabled = !hasContent;
+    }
+
+    /**
+     * 显示投递成功弹窗
+     * @param {number} days - 投递延迟天数
+     */
+    function showSuccessModal(days) {
+      // 构建弹窗 HTML
+      var overlay = document.createElement('div');
+      overlay.className = 'modal-overlay';
+      overlay.innerHTML =
+        '<div class="modal-dialog">' +
+          '<div class="modal-dialog__icon">✉️</div>' +
+          '<p class="modal-dialog__message">信件已成功投递，将在' + days + '天后被陌生人收到</p>' +
+          '<button class="modal-dialog__btn">我知道了</button>' +
+        '</div>';
+
+      document.body.appendChild(overlay);
+
+      // 触发展示动画（读取 offsetHeight 强制回流）
+      // eslint-disable-next-line no-unused-expressions
+      overlay.offsetHeight;
+      overlay.classList.add('modal-overlay--visible');
+
+      // 点击「我知道了」关闭弹窗
+      var closeBtn = overlay.querySelector('.modal-dialog__btn');
+      closeBtn.addEventListener('click', function () {
+        overlay.classList.remove('modal-overlay--visible');
+        // 动画结束后（0.3s）移除元素
+        setTimeout(function () {
+          if (overlay.parentNode) {
+            overlay.parentNode.removeChild(overlay);
+          }
+        }, 300);
+      });
+
+      // 点击遮罩层也可以关闭
+      overlay.addEventListener('click', function (e) {
+        if (e.target === overlay) {
+          overlay.classList.remove('modal-overlay--visible');
+          setTimeout(function () {
+            if (overlay.parentNode) {
+              overlay.parentNode.removeChild(overlay);
+            }
+          }, 300);
+        }
+      });
+    }
+
+    /**
+     * 投递按钮点击事件处理（异步）
+     * 流程：校验内容 → 内容审核 → 计算投递时间 → 插入 Supabase → 成功弹窗
+     * 错误处理：违规内容 / 网络异常 / 数据库错误 → Toast 提示，不重置表单
+     */
+    submitBtn.addEventListener('click', async function () {
+      // 获取并校验信件内容
+      var content = textarea.value.trim();
+
+      // 双重校验：按钮理论上已禁用，但以防万一
+      if (content.length === 0) {
+        return;
+      }
+
+      // 获取投递天数并计算到期时间
+      var days = getSelectedDeliveryDays();
+      var deliverAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+
+      // 禁用按钮防止重复提交
+      submitBtn.disabled = true;
+      // 保存原始按钮文字，用于恢复
+      var originalText = submitBtn.textContent;
+
+      // ---- 第一步：内容审核 ----
+      submitBtn.textContent = '正在审核中...';
+      var moderation = await moderateContent(content);
+
+      // 审核不通过 → 提示用户修改内容
+      if (!moderation.passed) {
+        showToast(moderation.message, 3000);
+        // 恢复按钮状态，让用户可以修改内容后重试
+        submitBtn.disabled = false;
+        submitBtn.textContent = originalText;
+        return;
+      }
+
+      // ---- 第二步：审核通过，投递信件 ----
+      submitBtn.textContent = '投递中...';
+
+      try {
+        // ---- 插入到 Supabase letters 表 ----
+        // user_id 来自匿名认证；id / created_at 由数据库默认值自动生成
+        var result = await db.from('letters').insert({
+          user_id: currentUserId,
+          content: content,
+          delivery_days: days,
+          deliver_at: deliverAt
+        });
+
+        // 检查数据库返回的错误（如 RLS 策略阻止、字段类型不匹配等）
+        if (result.error) throw result.error;
+
+        // ---- 投递成功：重置表单 ----
+        textarea.value = '';                                         // 清空文本输入框
+        updateCharCounter(0);                                        // 重置字数计数器
+        // 重置投递时间选项为默认（1 天）
+        document.querySelector('input[name="delivery"][value="1"]').checked = true;
+
+        // ---- 弹出成功提示弹窗 ----
+        showSuccessModal(days);
+      } catch (err) {
+        // 网络异常 / Supabase 错误 → Toast 提示用户
+        console.error('投递失败：', err);
+        showToast('投递失败，请检查网络后重试', 3000);
+      } finally {
+        // 无论成功失败，恢复按钮状态
+        submitBtn.textContent = originalText;
+        updateSubmitButton();
+      }
+    });
+
+    /* ============================================================
+     * 六、收信箱渲染（Supabase）
+     * 负责从 Supabase 查询可收信件，并在收信箱页面展示：
+     *   1. 查询一条已到投递时间、未被接收、非本人的信件
+     *   2. 找到后标记为已接收（防止他人重复接收）
+     *   3. 展示信件详情卡片（单封模式）
+     *   4. 支持回复（展开输入框 → 发送 → 写入 Supabase → Toast）
+     *   5. 支持漂流（写入 Supabase → Toast → 刷新为空状态）
+     *   6. 无信件时显示友好的空状态
+     * ============================================================ */
+
+    /**
+     * HTML 转义：防止信件内容中包含 HTML 标签时破坏页面结构
+     * 因为信件内容来自其他用户（陌生人），必须做 XSS 防护
+     * @param {string} str - 原始字符串
+     * @returns {string} 转义后的安全字符串
+     */
+    function escapeHTML(str) {
+      var div = document.createElement('div');
+      div.textContent = str;
+      return div.innerHTML;
+    }
+
+    /**
+     * 计算某个 ISO 时间距离今天的天数
+     * 用于收信详情页显示「来自 X 天前的一封信」
+     * @param {string} isoString - ISO 格式的时间字符串
+     * @returns {number} 距今天的天数（最小为 0）
+     */
+    function getDaysAgo(isoString) {
+      var then = new Date(isoString);
+      var now = new Date();
+      // 将两个日期对齐到当天 0 点，计算天数差
+      var thenDate = new Date(then.getFullYear(), then.getMonth(), then.getDate());
+      var nowDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      var diffMs = nowDate.getTime() - thenDate.getTime();
+      var days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+      return Math.max(0, days); // 至少为 0
+    }
+
+    /**
+     * 显示 Toast 提示
+     * Toast 从底部滑入，停留指定时间后淡出
+     * @param {string} message - 提示文字
+     * @param {number} duration - 显示时长（毫秒），默认 2000
+     * @param {Function} callback - 淡出后执行的回调函数（可选）
+     */
+    function showToast(message, duration, callback) {
+      if (duration === undefined) duration = 2000;
+
+      // 创建 Toast 元素
+      var toast = document.createElement('div');
+      toast.className = 'toast';
+      toast.textContent = message;
+      document.body.appendChild(toast);
+
+      // 强制回流后再添加可见类，以触发过渡动画
+      // eslint-disable-next-line no-unused-expressions
+      toast.offsetHeight;
+      toast.classList.add('toast--visible');
+
+      // 指定时间后隐藏并移除
+      setTimeout(function () {
+        toast.classList.remove('toast--visible');
+        // 等待淡出动画完成（0.3s）后再移除元素
+        setTimeout(function () {
+          if (toast.parentNode) {
+            toast.parentNode.removeChild(toast);
+          }
+          // 执行回调
+          if (typeof callback === 'function') {
+            callback();
+          }
+        }, 300);
+      }, duration);
+    }
+
+    /**
+     * 保存回复到 Supabase
+     * 更新信件记录的 reply_content 和 replied_at 字段
+     * @param {string} letterId - 信件 UUID（Supabase 返回的 id）
+     * @param {string} replyContent - 回复内容
+     * @returns {Promise<boolean>} 是否保存成功
+     */
+    async function saveReply(letterId, replyContent) {
+      try {
+        var result = await db
+          .from('letters')
+          .update({
+            reply_content: replyContent,
+            replied_at: new Date().toISOString()
+          })
+          .eq('id', letterId);
+
+        if (result.error) throw result.error;
+        return true;
+      } catch (err) {
+        console.error('回复保存失败：', err);
+        showToast('回复发送失败，请稍后重试', 3000);
+        return false;
+      }
+    }
+
+    /**
+     * 标记信件为已漂流
+     * 更新信件记录的 is_drifted 和 drifted_at 字段
+     * @param {string} letterId - 信件 UUID
+     * @returns {Promise<boolean>} 是否更新成功
+     */
+    async function markLetterDrifted(letterId) {
+      try {
+        var result = await db
+          .from('letters')
+          .update({
+            is_drifted: true,
+            drifted_at: new Date().toISOString()
+          })
+          .eq('id', letterId);
+
+        if (result.error) throw result.error;
+        return true;
+      } catch (err) {
+        console.error('漂流标记失败：', err);
+        showToast('操作失败，请稍后重试', 3000);
+        return false;
+      }
+    }
+
+    /**
+     * 在信件详情卡片底部展开回复输入区域
+     * 所有交互逻辑保持不变，仅发送按钮回调改为调用 Supabase
+     * @param {string} letterId - 信件 UUID
+     * @param {HTMLElement} actionsContainer - 按钮容器元素
+     */
+    function showReplySection(letterId, actionsContainer) {
+      // 如果已经存在回复区域，先移除（切换为收起）
+      var existingReply = document.querySelector('.reply-section');
+      if (existingReply) {
+        // 如果已展开，则收起
+        if (existingReply.classList.contains('reply-section--open')) {
+          existingReply.classList.remove('reply-section--open');
+          // 动画结束后移除元素
+          setTimeout(function () {
+            if (existingReply.parentNode) {
+              existingReply.parentNode.removeChild(existingReply);
+            }
+          }, 300);
+          return;
+        }
+        // 否则移除旧的
+        existingReply.parentNode.removeChild(existingReply);
+      }
+
+      var REPLY_MAX_CHARS = 100;
+
+      // 构建回复区域 HTML
+      var replyHTML =
+        '<div class="reply-section">' +
+          '<textarea class="reply-section__textarea" ' +
+            'placeholder="写下你的回复..." ' +
+            'maxlength="' + REPLY_MAX_CHARS + '"></textarea>' +
+          '<span class="reply-section__counter">0/' + REPLY_MAX_CHARS + '</span>' +
+          '<button class="reply-section__send" disabled>发送回复</button>' +
+        '</div>';
+
+      // 将回复区域插入到按钮容器之后
+      actionsContainer.insertAdjacentHTML('afterend', replyHTML);
+
+      var replySection = actionsContainer.nextElementSibling;
+      var replyTextarea = replySection.querySelector('.reply-section__textarea');
+      var replyCounter = replySection.querySelector('.reply-section__counter');
+      var replySendBtn = replySection.querySelector('.reply-section__send');
+
+      // 触发展开动画（需要先让元素渲染，再添加 open 类）
+      // eslint-disable-next-line no-unused-expressions
+      replySection.offsetHeight;
+      replySection.classList.add('reply-section--open');
+
+      // 自动聚焦输入框（等展开动画完成后）
+      setTimeout(function () {
+        replyTextarea.focus();
+      }, 300);
+
+      // ---- 回复字数计数器 ----
+      replyTextarea.addEventListener('input', function () {
+        var text = replyTextarea.value;
+
+        // 硬截断
+        if (text.length > REPLY_MAX_CHARS) {
+          text = text.slice(0, REPLY_MAX_CHARS);
+          replyTextarea.value = text;
+        }
+
+        // 更新计数
+        replyCounter.textContent = text.length + '/' + REPLY_MAX_CHARS;
+
+        // 接近上限警告
+        if (text.length >= 90) {
+          replyCounter.classList.add('reply-section__counter--warn');
+        } else {
+          replyCounter.classList.remove('reply-section__counter--warn');
+        }
+
+        // 联动发送按钮状态
+        replySendBtn.disabled = text.trim().length === 0;
+      });
+
+      // ---- 发送回复按钮（审核 + 异步保存到 Supabase） ----
+      replySendBtn.addEventListener('click', async function () {
+        var replyContent = replyTextarea.value.trim();
+        if (replyContent.length === 0) return;
+
+        // 禁用发送按钮防止重复提交
+        replySendBtn.disabled = true;
+        var originalText = replySendBtn.textContent;
+
+        // ---- 第一步：内容审核 ----
+        replySendBtn.textContent = '正在审核中...';
+        var moderation = await moderateContent(replyContent);
+
+        // 审核不通过 → 提示用户修改回复内容
+        if (!moderation.passed) {
+          showToast(moderation.message, 3000);
+          // 恢复按钮状态，让用户可以修改内容后重试
+          replySendBtn.disabled = false;
+          replySendBtn.textContent = originalText;
+          return;
+        }
+
+        // ---- 第二步：审核通过，发送回复 ----
+        replySendBtn.textContent = '发送中...';
+
+        // 保存到 Supabase
+        var success = await saveReply(letterId, replyContent);
+
+        if (success) {
+          // 收起回复区域
+          replySection.classList.remove('reply-section--open');
+          setTimeout(function () {
+            if (replySection.parentNode) {
+              replySection.parentNode.removeChild(replySection);
+            }
+          }, 300);
+
+          // 显示 Toast，2 秒后刷新收信箱（此时信件已有回复，不再显示）
+          showToast('回复已发送，对话将永久消失', 2000, function () {
+            renderInbox();
+          });
+        } else {
+          // 失败时恢复按钮
+          replySendBtn.disabled = false;
+          replySendBtn.textContent = originalText;
+        }
+      });
+    }
+
+    /**
+     * 渲染收信箱页面（异步）
+     * 从 Supabase 随机获取一封可收的信件：
+     *   - 已到投递时间（deliver_at <= now()）
+     *   - 未被接收（is_received = false）
+     *   - 不是自己写的（user_id != currentUserId）
+     * 找到后立即标记为已接收（防止他人重复收取）
+     * - 无信件：显示空状态
+     */
+    async function renderInbox() {
+      var inboxPage = document.getElementById('page-inbox');
+
+      // ---- 认证未完成时，不发起 API 调用 ----
+      if (!currentUserId) {
+        inboxPage.innerHTML =
+          '<div class="inbox-empty">' +
+            '<span class="empty-icon">📬</span>' +
+            '<span class="empty-text">正在连接服务器，请稍后再试...</span>' +
+          '</div>';
+        return;
+      }
+
+      // ---- 显示加载中状态 ----
+      inboxPage.innerHTML =
+        '<div class="inbox-empty">' +
+          '<span class="empty-icon">⏳</span>' +
+          '<span class="empty-text">正在寻找信件...</span>' +
+        '</div>';
+
+      try {
+        // ---- 从 Supabase 查询一条可收的信件 ----
+        // 条件：已到投递时间 + 未被接收 + 未漂流 + 无回复 + 非本人
+        var result = await db
+          .from('letters')
+          .select('*')
+          .lte('deliver_at', new Date().toISOString())  // deliver_at <= now()
+          .eq('is_received', false)                     // 未被接收
+          .eq('is_drifted', false)                      // 未被漂流
+          .is('reply_content', null)                    // 没有回复
+          .neq('user_id', currentUserId)                // 不是自己写的
+          .order('deliver_at', { ascending: false })    // 按投递时间倒序
+          .limit(1);                                    // 只取一封
+
+        if (result.error) throw result.error;
+
+        var letters = result.data;
+
+        // ---- 没有可收的信件：显示空状态 ----
+        if (!letters || letters.length === 0) {
+          inboxPage.innerHTML =
+            '<div class="inbox-empty">' +
+              '<span class="empty-icon">📬</span>' +
+              '<span class="empty-text">今天还没有收到信，明天再来看看吧</span>' +
+            '</div>';
+          return;
+        }
+
+        var letter = letters[0];
+
+        // ---- 标记为已接收（防止其他用户重复收取） ----
+        var updateResult = await db
+          .from('letters')
+          .update({
+            is_received: true,
+            received_at: new Date().toISOString()
+          })
+          .eq('id', letter.id);
+
+        if (updateResult.error) {
+          // 标记失败可能是因为别人抢先了一步（极少见的竞态）
+          // 此时重新渲染，可能会拿到另一封信或空状态
+          console.error('标记已接收失败：', updateResult.error);
+        }
+
+        // ---- 渲染信件详情卡片 ----
+        renderLetterDetail(inboxPage, letter);
+      } catch (err) {
+        // 网络异常 / Supabase 错误
+        console.error('加载收信箱失败：', err);
+        inboxPage.innerHTML =
+          '<div class="inbox-empty">' +
+            '<span class="empty-icon">📬</span>' +
+            '<span class="empty-text">加载失败，请检查网络后重试</span>' +
+          '</div>';
+      }
+    }
+
+    /**
+     * 渲染单封信件详情卡片
+     * 渲染逻辑保持不变，仅按钮回调改为调用 Supabase
+     * 注意：letter 对象来自 Supabase，字段名使用数据库命名（如 created_at）
+     * @param {HTMLElement} container - 收信箱页面容器
+     * @param {object} letter - 从 Supabase 查询到的信件数据对象
+     */
+    function renderLetterDetail(container, letter) {
+      // 计算天数（使用 created_at 字段）
+      var daysAgo = getDaysAgo(letter.created_at);
+
+      // 构建卡片 HTML
+      container.innerHTML =
+        '<div class="letter-detail">' +
+          // 顶部：来自X天前的一封信
+          '<span class="letter-detail__header">📮 来自' + daysAgo + '天前的一封信</span>' +
+          // 中部：完整信件内容（escapeHTML 防止 XSS）
+          '<p class="letter-detail__content">' + escapeHTML(letter.content) + '</p>' +
+          // 底部：回复 + 漂流按钮
+          '<div class="letter-detail__actions">' +
+            '<button class="btn-reply" id="btn-reply">回复</button>' +
+            '<button class="btn-drift" id="btn-drift">漂流</button>' +
+          '</div>' +
+        '</div>';
+
+      // ---- 绑定按钮事件 ----
+      var actionsContainer = container.querySelector('.letter-detail__actions');
+      var btnReply = container.querySelector('#btn-reply');
+      var btnDrift = container.querySelector('#btn-drift');
+
+      // 回复按钮：展开回复输入区域
+      btnReply.addEventListener('click', function () {
+        showReplySection(letter.id, actionsContainer);
+      });
+
+      // 漂流按钮：标记漂流后刷新收信箱
+      btnDrift.addEventListener('click', async function () {
+        // 禁用按钮防止重复点击
+        btnDrift.disabled = true;
+        btnDrift.textContent = '漂流中...';
+
+        // 调用 Supabase 标记漂流
+        var success = await markLetterDrifted(letter.id);
+
+        if (success) {
+          showToast('信件已漂流给下一个人', 2000, function () {
+            renderInbox();
+          });
+        } else {
+          // 失败时恢复按钮
+          btnDrift.disabled = false;
+          btnDrift.textContent = '漂流';
+        }
+      });
+    }
+
+    /* ============================================================
+     * 七、我的页 — 投递历史（Supabase）
+     * 负责从 Supabase 查询当前用户投递过的信件并展示：
+     *   1. 空状态：没有投递记录时显示
+     *   2. 信件卡片列表：时间 + 状态徽标 + 内容预览
+     *   3. 点击展开：查看完整内容 + 回复内容
+     *
+     * 注意：数据来自 Supabase，字段名使用数据库命名（snake_case）
+     *       status 不再是一个字段，而是由多个布尔/时间字段推导
+     * ============================================================ */
+
+    /**
+     * 将 ISO 时间字符串格式化为 "YYYY-MM-DD HH:mm"
+     * @param {string} isoString - ISO 格式的时间字符串
+     * @returns {string} 格式化后的时间字符串
+     */
+    function formatDateTime(isoString) {
+      var date = new Date(isoString);
+      var year = date.getFullYear();
+      var month = String(date.getMonth() + 1).padStart(2, '0');
+      var day = String(date.getDate()).padStart(2, '0');
+      var hours = String(date.getHours()).padStart(2, '0');
+      var minutes = String(date.getMinutes()).padStart(2, '0');
+      return year + '-' + month + '-' + day + ' ' + hours + ':' + minutes;
+    }
+
+    /**
+     * 获取信件状态的中文标签和 CSS 类名
+     * 状态推导逻辑（优先级从高到低）：
+     *   1. is_drifted === true  → 已漂流
+     *   2. reply_content 不为空  → 已收到回复
+     *   3. deliver_at > now()   → 待投递
+     *   4. deliver_at <= now()  → 已投递
+     *
+     * @param {object} letter - 从 Supabase 查询到的信件对象
+     * @returns {object} { label: string, className: string }
+     */
+    function getStatusLabel(letter) {
+      var now = new Date();
+      var deliverTime = new Date(letter.deliver_at);
+
+      // 已漂流（优先级最高）
+      if (letter.is_drifted) {
+        return { label: '已漂流', className: 'me-card__status--replied' };
+      }
+
+      // 已收到回复
+      if (letter.reply_content) {
+        return { label: '已收到回复', className: 'me-card__status--replied' };
+      }
+
+      // 待投递：还未到投递时间
+      if (deliverTime > now) {
+        return { label: '待投递', className: 'me-card__status--pending' };
+      }
+
+      // 已投递：已到投递时间，等待陌生人接收
+      return { label: '已投递', className: 'me-card__status--delivered' };
+    }
+
+    /**
+     * 展开/收起卡片完整内容
+     * @param {HTMLElement} cardEl - 卡片 DOM 元素
+     * @param {object} letter - 从 Supabase 查询到的信件对象
+     */
+    function toggleMeCardExpand(cardEl, letter) {
+      // 查找或创建展开区域
+      var expandedEl = cardEl.querySelector('.me-card__expanded');
+
+      if (!expandedEl) {
+        // 首次展开：动态创建展开区域
+        var expandHTML = '<div class="me-card__expanded">';
+
+        // 完整信件内容
+        expandHTML +=
+          '<div class="me-card__full-content">' +
+            escapeHTML(letter.content) +
+          '</div>';
+
+        // 如果有回复内容，显示回复区块
+        // 注意：Supabase 返回的字段是 reply_content（不是 status/replyContent）
+        if (letter.reply_content) {
+          expandHTML +=
+            '<div class="me-card__reply">' +
+              '<div class="me-card__reply-label">💬 收到回复</div>' +
+              '<div class="me-card__reply-content">' +
+                escapeHTML(letter.reply_content) +
+              '</div>' +
+            '</div>';
+        }
+
+        // 收起提示
+        expandHTML +=
+          '<div class="me-card__collapse-hint">点击收起 ▲</div>' +
+        '</div>';
+
+        // 插入到卡片末尾（预览文字之后）
+        cardEl.insertAdjacentHTML('beforeend', expandHTML);
+        expandedEl = cardEl.querySelector('.me-card__expanded');
+
+        // 触发展开动画
+        // eslint-disable-next-line no-unused-expressions
+        expandedEl.offsetHeight;
+        expandedEl.classList.add('me-card__expanded--open');
+      } else {
+        // 已展开 → 收起
+        if (expandedEl.classList.contains('me-card__expanded--open')) {
+          expandedEl.classList.remove('me-card__expanded--open');
+          // 动画结束后移除
+          setTimeout(function () {
+            if (expandedEl.parentNode) {
+              expandedEl.parentNode.removeChild(expandedEl);
+            }
+          }, 300);
+        } else {
+          // 已收起 → 展开
+          // eslint-disable-next-line no-unused-expressions
+          expandedEl.offsetHeight;
+          expandedEl.classList.add('me-card__expanded--open');
+        }
+      }
+    }
+
+    /**
+     * 渲染"我的"页面（异步）
+     * 从 Supabase 查询当前用户投递的所有信件：
+     *   - WHERE user_id = currentUserId
+     *   - ORDER BY created_at DESC（最新在前）
+     * - 无信件：显示空状态
+     * - 有信件：显示按时间倒序排列的卡片列表
+     */
+    async function renderMe() {
+      var mePage = document.getElementById('page-me');
+
+      // ---- 认证未完成时，不发起 API 调用 ----
+      if (!currentUserId) {
+        mePage.innerHTML =
+          '<div class="me-empty">' +
+            '<span class="empty-icon">📮</span>' +
+            '<span class="empty-text">正在连接服务器，请稍后再试...</span>' +
+          '</div>';
+        return;
+      }
+
+      // ---- 显示加载中状态 ----
+      mePage.innerHTML =
+        '<div class="me-empty">' +
+          '<span class="empty-icon">⏳</span>' +
+          '<span class="empty-text">加载中...</span>' +
+        '</div>';
+
+      try {
+        // ---- 从 Supabase 查询当前用户的投递历史 ----
+        var result = await db
+          .from('letters')
+          .select('*')
+          .eq('user_id', currentUserId)                  // 只查自己的信件
+          .order('created_at', { ascending: false });    // 按创建时间倒序
+
+        if (result.error) throw result.error;
+
+        var letters = result.data;
+
+        // ---- 无信件：显示空状态 ----
+        if (!letters || letters.length === 0) {
+          mePage.innerHTML =
+            '<div class="me-empty">' +
+              '<span class="empty-icon">📮</span>' +
+              '<span class="empty-text">你还没有投递过任何信件</span>' +
+            '</div>';
+          return;
+        }
+
+        // ---- 构建卡片列表 ----
+        var cardsHTML = letters.map(function (letter) {
+          var timeStr = formatDateTime(letter.created_at);
+          var statusInfo = getStatusLabel(letter);
+
+          // 内容预览：取前 20 个字
+          var preview = letter.content.slice(0, 20);
+          if (letter.content.length > 20) {
+            preview += '...';
+          }
+
+          return (
+            '<div class="me-card" data-letter-id="' + letter.id + '">' +
+              '<div class="me-card__header">' +
+                '<span class="me-card__time">📅 ' + timeStr + '</span>' +
+                '<span class="me-card__status ' + statusInfo.className + '">' +
+                  statusInfo.label +
+                '</span>' +
+              '</div>' +
+              '<div class="me-card__preview">' + escapeHTML(preview) + '</div>' +
+            '</div>'
+          );
+        }).join('');
+
+        // 渲染到页面
+        mePage.innerHTML = '<div class="me-list">' + cardsHTML + '</div>';
+
+        // ---- 绑定点击事件：展开/收起 ----
+        // 注意：letter.id 是 UUID 字符串（不是数字），不需要 parseInt
+        mePage.querySelectorAll('.me-card').forEach(function (card) {
+          card.addEventListener('click', function () {
+            var letterId = card.dataset.letterId;
+            // 在信件列表中找到对应的信件对象
+            var letter = letters.find(function (l) { return l.id === letterId; });
+            if (letter) {
+              toggleMeCardExpand(card, letter);
+            }
+          });
+        });
+      } catch (err) {
+        // 网络异常 / Supabase 错误
+        console.error('加载投递历史失败：', err);
+        mePage.innerHTML =
+          '<div class="me-empty">' +
+            '<span class="empty-icon">📮</span>' +
+            '<span class="empty-text">加载失败，请检查网络后重试</span>' +
+          '</div>';
+      }
+    }
+
+    /* ============================================================
+     * 八、应用初始化（异步）
+     * 在 DOM 完全加载后执行：
+     *   1. 执行匿名认证（确保有 user_id 才能操作数据库）
+     *   2. 初始化投递按钮状态
+     * ============================================================ */
+
+    /**
+     * DOM 加载完成后的初始化（异步）
+     * 先认证 → 再初始化 UI
+     */
+    async function initApp() {
+      try {
+        // 等待匿名认证完成（必须！否则所有 Supabase 操作无 user_id）
+        await ensureAuth();
+      } catch (e) {
+        // 认证失败已在 ensureAuth() 中通过 Toast 提示
+        // 此时页面仍可浏览，但投递/收信/我的页功能不可用
+        return;
+      }
+
+      // 投递按钮初始为禁用状态（文本输入框为空）
+      updateSubmitButton();
+
+      // 默认显示写信页（HTML 中已预设，此处确保 JS 状态同步）
+      console.log('慢信Lite 初始化完成');
+    }
+
+    // 监听 DOMContentLoaded 事件，DOM 解析完成后执行初始化
+    document.addEventListener('DOMContentLoaded', initApp);
+
+    // 兜底：如果脚本在 DOMContentLoaded 之后执行（比如 defer + 缓存），直接调用
+    if (document.readyState === 'interactive' || document.readyState === 'complete') {
+      initApp();
+    }
+  </script>
+
+  <!-- ============================================================
+   * Service Worker 注册（PWA 离线支持）
+   * 仅在 HTTP/HTTPS 协议下注册，file:// 协议跳过
+   * ============================================================ -->
+  <script>
+    (function () {
+      // Service Worker 只能在 HTTP/HTTPS 下使用，file:// 不支持
+      if (location.protocol === 'file:') {
+        console.log('[PWA] 当前为 file:// 协议，跳过 Service Worker 注册');
+        return;
+      }
+
+      // 检查浏览器是否支持 Service Worker
+      if (!('serviceWorker' in navigator)) {
+        console.warn('[PWA] 浏览器不支持 Service Worker');
+        return;
+      }
+
+      // 注册 Service Worker
+      navigator.serviceWorker.register('/service-worker.js')
+        .then(function (registration) {
+          console.log('[PWA] Service Worker 注册成功，作用域：', registration.scope);
+        })
+        .catch(function (err) {
+          console.error('[PWA] Service Worker 注册失败：', err);
+        });
+    })();
+  </script>
+</body>
+</html>
